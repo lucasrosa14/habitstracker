@@ -1,93 +1,66 @@
-// Passo 4: Crie um novo arquivo Kotlin chamado `HabitDao.kt`
+// Passo 3: Atualize o arquivo `HabitDao.kt` no seu pacote principal.
 
 package com.nullpointerqa.habitstracker // Altere para o seu nome de pacote
 
-import androidx.room.*
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
+import java.util.Date
 
 /**
- * Interface de Acesso a Dados (DAO) para o Room.
- * Define os métodos que acessam o banco de dados.
+ * `DAO` (Data Access Object) para a entidade `Habit`.
+ * Define os métodos para interagir com o banco de dados.
  */
 @Dao
 interface HabitDao {
 
-    // --- Operações com a tabela `habits` ---
-
     /**
      * Insere um novo hábito no banco de dados.
-     * `onConflict = OnConflictStrategy.REPLACE` substitui o hábito se ele já existir.
+     * `OnConflictStrategy.REPLACE` substitui o hábito se houver um conflito.
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(habit: Habit)
 
     /**
-     * Atualiza um hábito existente.
+     * Atualiza um hábito existente no banco de dados.
      */
     @Update
     suspend fun update(habit: Habit)
 
     /**
-     * Deleta um hábito.
+     * Deleta um hábito e suas conclusões diárias pelo ID.
      */
-    @Delete
-    suspend fun delete(habit: Habit)
+    @Query("DELETE FROM habits WHERE id = :habitId")
+    suspend fun deleteHabit(habitId: Long)
 
     /**
-     * Retorna todos os hábitos, observando as mudanças em tempo real.
-     * @Query: Define uma consulta SQL para buscar todos os hábitos.
-     */
-    @Query("SELECT * FROM habits ORDER BY creationDate DESC")
-    fun getAllHabits(): Flow<List<Habit>>
-
-    /**
-     * Retorna um único hábito pelo seu ID.
-     */
-    @Query("SELECT * FROM habits WHERE id = :id")
-    fun getHabitById(id: Long): Flow<Habit>
-
-
-    // --- Operações com a tabela `daily_completions` ---
-
-    /**
-     * Insere um registro de conclusão diária.
+     * Insere uma conclusão diária no banco de dados.
+     * `OnConflictStrategy.REPLACE` substitui se houver um conflito.
      */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun insertCompletion(completion: DailyCompletion)
+    suspend fun insertDailyCompletion(dailyCompletion: DailyCompletion)
 
     /**
-     * Deleta um registro de conclusão diária.
+     * Deleta uma conclusão diária pelo ID do hábito e pela data.
      */
-    @Delete
-    suspend fun deleteCompletion(completion: DailyCompletion)
-
-
-    // --- Operações de Relacionamento (`One-to-Many`) ---
+    @Query("DELETE FROM daily_completions WHERE habitId = :habitId AND completionDate = :completionDate")
+    suspend fun deleteDailyCompletion(habitId: Long, completionDate: Date)
 
     /**
-     * Representa um hábito com sua lista de conclusões.
-     * Esta classe de dados é usada para retornar o resultado da consulta de relação.
-     */
-    data class HabitWithCompletions(
-        @Embedded val habit: Habit,
-        @Relation(
-            parentColumn = "id",
-            entityColumn = "habitId"
-        )
-        val completions: List<DailyCompletion>
-    )
-
-    /**
-     * Retorna um hábito e todos os seus registros de conclusão.
-     */
-    @Transaction
-    @Query("SELECT * FROM habits WHERE id = :habitId")
-    fun getHabitWithCompletions(habitId: Long): Flow<HabitWithCompletions>
-
-    /**
-     * Retorna todos os hábitos com suas respectivas conclusões.
+     * Retorna um `Flow` de todos os hábitos com seus detalhes.
+     * `Transaction` garante que a operação de consulta seja atômica.
      */
     @Transaction
     @Query("SELECT * FROM habits")
-    fun getAllHabitsWithCompletions(): Flow<List<HabitWithCompletions>>
+    fun getAllHabitsWithDetails(): Flow<List<HabitWithDetails>>
+
+    /**
+     * Retorna um `Flow` de uma conclusão diária específica para um hábito em uma data.
+     */
+    @Query("SELECT * FROM daily_completions WHERE habitId = :habitId AND completionDate = :completionDate")
+    fun getDailyCompletionForHabit(habitId: Long, completionDate: Date): Flow<DailyCompletion?>
 }

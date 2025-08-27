@@ -1,39 +1,24 @@
-// Passo 7: Crie um novo arquivo Kotlin chamado `HabitsRepository.kt` no seu pacote principal.
+// Passo 3: Atualize o arquivo `HabitsRepository.kt` no seu pacote principal.
 
 package com.nullpointerqa.habitstracker // Altere para o seu nome de pacote
 
-import androidx.annotation.WorkerThread
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import java.util.Date
-import com.nullpointerqa.habitstracker.Habit // Importa a classe Habit
-import com.nullpointerqa.habitstracker.HabitDao // Importa a interface HabitDao
-import com.nullpointerqa.habitstracker.DailyCompletion // Importa a classe DailyCompletion
-import com.nullpointerqa.habitstracker.HabitDao.HabitWithCompletions // Importa a classe auxiliar para a relação
 
 /**
- * Repositório que fornece uma API de acesso a dados limpa para o resto do aplicativo.
- * A anotação @WorkerThread indica que as operações podem ser realizadas em uma thread de worker.
+ * `Repository` que atua como uma fonte única de dados.
+ * Ele fornece uma API limpa para a UI e lida com a lógica de dados.
  */
 class HabitsRepository(private val habitDao: HabitDao) {
 
-    /**
-     * Retorna todos os hábitos do banco de dados como um Flow.
-     * O Flow permite que o ViewModel observe as mudanças em tempo real.
-     */
-    val allHabits: Flow<List<Habit>> = habitDao.getAllHabits()
+    // Expõe um `Flow` de `HabitWithDetails` da base de dados.
+    val allHabits: Flow<List<HabitWithDetails>> = habitDao.getAllHabitsWithDetails()
 
     /**
-     * Retorna um único hábito pelo seu ID.
+     * Insere um novo hábito.
      */
-    fun getHabitById(id: Long): Flow<Habit> {
-        return habitDao.getHabitById(id)
-    }
-
-    /**
-     * Insere um novo hábito no banco de dados.
-     */
-    @Suppress("RedundantSuspendModifier")
-    @WorkerThread
     suspend fun insertHabit(habit: Habit) {
         habitDao.insert(habit)
     }
@@ -41,45 +26,38 @@ class HabitsRepository(private val habitDao: HabitDao) {
     /**
      * Atualiza um hábito existente.
      */
-    @Suppress("RedundantSuspendModifier")
-    @WorkerThread
     suspend fun updateHabit(habit: Habit) {
         habitDao.update(habit)
     }
 
     /**
-     * Deleta um hábito e seus registros de conclusão.
+     * Deleta um hábito pelo seu ID.
      */
-    @Suppress("RedundantSuspendModifier")
-    @WorkerThread
-    suspend fun deleteHabit(habit: Habit) {
-        habitDao.delete(habit)
+    suspend fun deleteHabitById(habitId: Long) {
+        habitDao.deleteHabit(habitId)
     }
 
     /**
-     * Insere um registro de conclusão diária.
+     * Alterna o estado de conclusão diária para um hábito.
      */
-    @Suppress("RedundantSuspendModifier")
-    @WorkerThread
-    suspend fun insertCompletion(habitId: Long, date: Date) {
-        val completion = DailyCompletion(habitId = habitId, date = date.time)
-        habitDao.insertCompletion(completion)
-    }
+    suspend fun toggleDailyCompletion(habitId: Long, completionDate: Date) {
+        // Verifica se o hábito já foi concluído na data fornecida.
+        val existingCompletion = habitDao.getDailyCompletionForHabit(habitId, completionDate).
+            // Acessa o valor do `Flow` (o DailyCompletion ou null).
+            // Note: `first()` é uma operação de terminal, ela coleta o primeiro valor e cancela.
+            // Para UI, `Flow`s são melhores. No repositório, `first()` é aceitável.
+        first()
 
-    /**
-     * Retorna um hábito e todos os seus registros de conclusão.
-     */
-    fun getHabitWithCompletions(habitId: Long): Flow<HabitWithCompletions> {
-        return habitDao.getHabitWithCompletions(habitId)
-    }
-
-    /**
-     * Deleta um registro de conclusão diária.
-     */
-    @Suppress("RedundantSuspendModifier")
-    @WorkerThread
-    suspend fun deleteCompletion(habitId: Long, date: Date) {
-        val completion = DailyCompletion(habitId = habitId, date = date.time)
-        habitDao.deleteCompletion(completion)
+        if (existingCompletion == null) {
+            // Se não houver conclusão, insere uma nova.
+            val newCompletion = DailyCompletion(
+                habitId = habitId,
+                completionDate = completionDate
+            )
+            habitDao.insertDailyCompletion(newCompletion)
+        } else {
+            // Se houver uma conclusão, a deleta.
+            habitDao.deleteDailyCompletion(habitId, completionDate)
+        }
     }
 }

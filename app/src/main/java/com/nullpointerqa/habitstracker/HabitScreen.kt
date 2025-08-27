@@ -1,150 +1,135 @@
-// Passo 5: Atualize o arquivo `HabitScreen.kt` com este código.
+// Este arquivo contém a tela principal do aplicativo.
 
 package com.nullpointerqa.habitstracker // Altere para o seu nome de pacote
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.Card
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.viewmodel.compose.viewModel
-import com.nullpointerqa.habitstracker.ui.theme.HabitsTrackerTheme
+import androidx.compose.ui.unit.sp
 import java.util.Date
+import java.util.concurrent.TimeUnit
+import kotlin.math.absoluteValue
 
 /**
- * A tela principal que exibe a lista de hábitos do usuário.
+ * Tela principal que exibe a lista de hábitos e permite adicionar novos.
  *
- * @param viewModel O ViewModel que gerencia os dados da UI.
+ * @param viewModel A instância do `HabitsViewModel` que gerencia o estado da UI.
  */
 @Composable
-fun HabitScreen(
-    // Injetamos o ViewModel usando o `viewModel()` do Compose, o que garante que ele
-    // sobreviva às mudanças de configuração.
-    viewModel: HabitViewModel = viewModel(factory = HabitsViewModelFactory(
-        (viewModel()).repository
-    ))
-) {
-    // Coleta a lista de hábitos do StateFlow do ViewModel.
-    // O `by` delega a propriedade, e o `collectAsState` re-componibiliza a UI
-    // sempre que a lista de hábitos muda.
-    val allHabits by viewModel.allHabits.collectAsState()
+fun HabitScreen(viewModel: HabitsViewModel) {
+    // Coleta o fluxo de hábitos do ViewModel como um estado para a UI.
+    val allHabits by viewModel.allHabits.collectAsState(initial = emptyList())
 
-    // O Scaffold é um layout que implementa a estrutura básica do Material Design,
-    // com uma barra superior, um botão de ação flutuante, e o conteúdo principal.
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text(text = stringResource(R.string.app_name)) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimary
-                )
+    var showAddHabitDialog by remember { mutableStateOf(false) }
+
+    Column(modifier = Modifier.padding(16.dp)) {
+        Text(
+            text = "Your Daily Habits",
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Exibe a lista de hábitos ou uma mensagem se a lista estiver vazia.
+        if (allHabits.isEmpty()) {
+            Text(text = "No habits found. Add a new one!")
+        } else {
+            LazyColumn {
+                items(allHabits) { habitWithDetails ->
+                    // Calcula a contagem de conclusão e a sequência para cada hábito.
+                    val totalCompletions = habitWithDetails.dailyCompletions.size
+                    val streak = calculateStreak(habitWithDetails)
+
+                    // Composable que exibe um único item de hábito.
+                    HabitItem(
+                        habit = habitWithDetails.habit,
+                        totalCompletions = totalCompletions,
+                        streak = streak,
+                        onToggleCompletion = {
+                            viewModel.toggleDailyCompletion(habitWithDetails.habit.id)
+                        },
+                        onDelete = {
+                            viewModel.deleteHabitById(habitWithDetails.habit.id)
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        // Botão para adicionar um novo hábito.
+        AddHabitButton(onClick = { showAddHabitDialog = true })
+
+        // Se a caixa de diálogo estiver visível, a exibe.
+        if (showAddHabitDialog) {
+            AddHabitDialog(
+                onDismissRequest = { showAddHabitDialog = false },
+                onConfirm = { name, description ->
+                    viewModel.insertHabit(Habit(name = name, description = description))
+                    showAddHabitDialog = false
+                }
             )
-        },
-        floatingActionButton = {
-            FloatingActionButton(onClick = {
-                // TODO: Adicionar lógica de navegação para a tela de adicionar hábito
-                viewModel.insertHabit(Habit(name = "Novo Hábito", description = "Nova Descrição", creationDate = Date()))
-            }) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = stringResource(R.string.add_habit_icon_description)
-                )
-            }
-        }
-    ) { innerPadding ->
-        // O `LazyColumn` exibe a lista de hábitos de forma eficiente,
-        // compondo apenas os itens que estão visíveis na tela.
-        LazyColumn(
-            modifier = Modifier
-                .padding(innerPadding) // Adiciona o padding fornecido pelo Scaffold
-                .fillMaxSize(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // O `items` da LazyColumn mapeia a lista de dados para a UI.
-            items(allHabits) { habitWithDetails ->
-                HabitItem(habitWithDetails = habitWithDetails)
-            }
         }
     }
 }
 
 /**
- * Um item de lista individual para exibir um hábito.
+ * Calcula a sequência (streak) de um hábito com base em suas conclusões diárias.
  *
- * @param habitWithDetails O objeto do hábito a ser exibido com detalhes.
+ * @param habitWithDetails O objeto `HabitWithDetails` contendo as conclusões.
+ * @return O valor da sequência.
  */
-@Composable
-fun HabitItem(habitWithDetails: HabitWithDetails) {
-    Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-            .clickable {
-                // TODO: Adicionar lógica para lidar com o clique no item (e.g., ir para a tela de detalhes)
-            }
-    ) {
-        Row(
-            modifier = Modifier
-                .padding(16.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Column(
-                modifier = Modifier.weight(1f) // Ocupa o espaço restante
-            ) {
-                Text(
-                    text = habitWithDetails.habit.name,
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = habitWithDetails.habit.description,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-            Spacer(modifier = Modifier.width(16.dp))
-            Column {
-                Text(text = "Streak: ${habitWithDetails.streak}")
-                Text(text = "Completions: ${habitWithDetails.totalCompletions}")
-            }
-            // TODO: Adicionar um Checkbox ou outro elemento para marcar a conclusão do hábito
+fun calculateStreak(habitWithDetails: HabitWithDetails): Int {
+    if (habitWithDetails.dailyCompletions.isEmpty()) {
+        return 0
+    }
+
+    // Ordena as conclusões por data de forma decrescente.
+    val sortedCompletions = habitWithDetails.dailyCompletions.sortedByDescending { it.completionDate }
+    var streak = 0
+    var currentDate = Date()
+    val calendar = java.util.Calendar.getInstance()
+
+    for (completion in sortedCompletions) {
+        // Zera a hora para comparar apenas a data.
+        calendar.time = currentDate
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val startOfToday = calendar.time
+
+        calendar.time = completion.completionDate
+        calendar.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        calendar.set(java.util.Calendar.MINUTE, 0)
+        calendar.set(java.util.Calendar.SECOND, 0)
+        calendar.set(java.util.Calendar.MILLISECOND, 0)
+        val completionDate = calendar.time
+
+        // Calcula a diferença em dias entre a data atual e a data de conclusão.
+        val diffInMillies = startOfToday.time - completionDate.time
+        val diffInDays = TimeUnit.DAYS.convert(diffInMillies, TimeUnit.MILLISECONDS)
+
+        if (diffInDays.toInt() == streak) {
+            streak++
+        } else if (diffInDays.toInt() > streak) {
+            // Se houver um "buraco", a sequência é quebrada.
+            break
         }
     }
-}
-
-/**
- * Preview da tela principal para visualização no Android Studio.
- */
-@Preview(showBackground = true)
-@Composable
-fun HabitScreenPreview() {
-    HabitsTrackerTheme {
-        // Exibe o `HabitScreen` no modo de pré-visualização.
-        HabitScreen()
-    }
+    return streak
 }

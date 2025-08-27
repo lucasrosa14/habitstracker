@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">HabitsTracker</string>
+    <string name="add_habit_icon_description">Ícone de adicionar hábito</string>
 </resources>

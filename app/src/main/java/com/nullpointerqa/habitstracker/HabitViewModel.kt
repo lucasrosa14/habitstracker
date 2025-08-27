@@ -1,47 +1,69 @@
-// Passo 4: Crie um novo arquivo Kotlin chamado `HabitViewModel.kt` no seu pacote principal.
+// Passo 2: Atualize o arquivo `HabitViewModel.kt` no seu pacote principal.
 
 package com.nullpointerqa.habitstracker // Altere para o seu nome de pacote
 
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.flow.Flow
+import com.nullpointerqa.habitstracker.HabitsRepository
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Date
 
 /**
- * ViewModel que gerencia a lógica da UI e os dados.
- * Ele sobrevive às mudanças de configuração da tela.
+ * `ViewModel` para a tela de hábitos.
+ * Ele gerencia o estado da UI e se comunica com o `HabitsRepository`.
  */
-class HabitViewModel(private val repository: HabitsRepository) : ViewModel() {
+class HabitsViewModel(private val repository: HabitsRepository) : ViewModel() {
 
-    // A propriedade que contém todos os hábitos agora é um Flow, não um StateFlow.
-    val allHabits: Flow<List<HabitWithDetails>> = repository.allHabits
+    // `StateFlow` que mantém a lista de hábitos e seus detalhes para a UI.
+    val allHabits: StateFlow<List<HabitWithDetails>> =
+        repository.allHabits.stateIn(
+            scope = viewModelScope,
+            // Inicia o `Flow` quando há pelo menos um coletor.
+            started = SharingStarted.WhileSubscribed(5_000),
+            // Define o valor inicial como uma lista vazia.
+            initialValue = emptyList()
+        )
 
     /**
      * Insere um novo hábito no banco de dados.
-     * Usamos viewModelScope para garantir que a coroutine seja cancelada quando o ViewModel for limpo.
      */
-    fun insertHabit(habit: Habit) = viewModelScope.launch {
-        repository.insertHabit(habit)
+    fun insertHabit(habit: Habit) {
+        // Usa `viewModelScope.launch` para executar a operação em uma corrotina.
+        viewModelScope.launch {
+            repository.insertHabit(habit)
+        }
     }
 
     /**
-     * Deleta um hábito do banco de dados.
+     * Atualiza um hábito existente.
      */
-    fun deleteHabit(habitId: Long) = viewModelScope.launch {
-        repository.deleteHabit(habitId)
-    }
-}
-
-/**
- * A Factory é necessária para instanciar o ViewModel com o repositório como argumento.
- */
-class HabitsViewModelFactory(private val repository: HabitsRepository) : ViewModelProvider.Factory {
-    override fun <T : ViewModel> create(modelClass: Class<T>): T {
-        if (modelClass.isAssignableFrom(HabitViewModel::class.java)) {
-            @Suppress("UNCHECKED_CAST")
-            return HabitViewModel(repository) as T
+    fun updateHabit(habit: Habit) {
+        viewModelScope.launch {
+            repository.updateHabit(habit)
         }
-        throw IllegalArgumentException("Unknown ViewModel class")
+    }
+
+    /**
+     * Deleta um hábito pelo seu ID.
+     */
+    fun deleteHabitById(habitId: Long) {
+        viewModelScope.launch {
+            repository.deleteHabitById(habitId)
+        }
+    }
+
+    /**
+     * Alterna o estado de conclusão diária de um hábito para a data atual.
+     */
+    fun toggleDailyCompletion(habitId: Long) {
+        // Usa a data e a hora atuais.
+        val currentDate = Date()
+        viewModelScope.launch {
+            repository.toggleDailyCompletion(habitId, currentDate)
+        }
     }
 }

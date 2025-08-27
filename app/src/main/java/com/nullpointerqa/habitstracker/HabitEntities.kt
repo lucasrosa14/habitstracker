@@ -1,53 +1,62 @@
-// Passo 1: Crie um novo arquivo Kotlin chamado `HabitEntities.kt` no seu pacote principal.
+// Passo 1: Atualize o arquivo `HabitEntities.kt` no seu pacote principal.
 
 package com.nullpointerqa.habitstracker // Altere para o seu nome de pacote
 
 import androidx.room.Embedded
 import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
 import androidx.room.PrimaryKey
-import androidx.room.TypeConverters
+import androidx.room.Relation
 import java.util.Date
 
 /**
- * A anotação @TypeConverters aqui é a correção para o erro de build.
- * Isso informa ao Room que ele precisa usar a classe Converters para lidar
- * com tipos de dados que ele não consegue armazenar por padrão, como a classe Date.
+ * Representa a tabela `habits` no banco de dados Room.
+ * `@PrimaryKey(autoGenerate = true)`: Define `id` como chave primária com auto-incremento.
  */
 @Entity(tableName = "habits")
-@TypeConverters(Converters::class)
 data class Habit(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
     val name: String,
-    val description: String,
-    val creationDate: Date, // A propriedade Date que precisava de um conversor.
-    var isDone: Boolean = false // Um campo para rastrear se o hábito foi concluído hoje.
+    val description: String
 )
 
 /**
- * Entidade para rastrear as conclusões diárias de um hábito.
- * A anotação @TypeConverters também é necessária aqui para a propriedade Date.
- * A anotação @Entity com primaryKeys compostas cria uma chave primária
- * que é uma combinação de habitId e date.
+ * Representa a tabela `daily_completions` no banco de dados Room.
+ * `@Entity(foreignKeys = [...])`: Define a chave estrangeira para a tabela `habits`.
+ * `@Index(value = ["habitId"])`: Cria um índice para a coluna `habitId` para melhorar o desempenho.
  */
-@Entity(tableName = "daily_completions",
-    primaryKeys = ["habitId", "date"]
+@Entity(
+    tableName = "daily_completions",
+    foreignKeys = [
+        ForeignKey(
+            entity = Habit::class,
+            parentColumns = ["id"],
+            childColumns = ["habitId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index(value = ["habitId"])]
 )
-@TypeConverters(Converters::class)
 data class DailyCompletion(
+    @PrimaryKey(autoGenerate = true)
+    val completionId: Long = 0,
     val habitId: Long,
-    val date: Date // A outra propriedade Date que precisava de um conversor.
+    val completionDate: Date // O `TypeConverter` lida com este tipo.
 )
 
 /**
- * Uma classe de dados que representa um hábito com suas estatísticas.
- * Room pode retornar um objeto dessa classe combinando dados de múltiplas tabelas.
- * A anotação @Embedded é usada para que Room entenda que o 'habit' é um objeto
- * que deve ser inserido na tabela pai.
+ * Classe de dados para combinar um `Habit` com suas `DailyCompletion`s.
+ * Isso permite que o Room retorne os dados combinados em uma única query.
  */
 data class HabitWithDetails(
-    @Embedded
-    val habit: Habit,
-    val totalCompletions: Int,
-    val streak: Int
+    // `@Embedded` incorpora as propriedades da classe `Habit` diretamente.
+    @Embedded val habit: Habit,
+    // `@Relation` define a relação entre `Habit` e `DailyCompletion`.
+    @Relation(
+        parentColumn = "id", // A coluna na tabela pai (`habits`)
+        entityColumn = "habitId" // A coluna na tabela filha (`daily_completions`)
+    )
+    val dailyCompletions: List<DailyCompletion>
 )
